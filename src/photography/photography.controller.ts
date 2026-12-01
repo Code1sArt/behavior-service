@@ -8,6 +8,8 @@ import {
   Post,
   Query,
   Request,
+  StreamableFile,
+  Header,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -97,6 +99,21 @@ export class PhotographyController {
     @Query('date') date: string,
   ) {
     return this.service.report(req.user, period, date);
+  }
+  @Get('report/pdf')
+  @Header('Content-Type', 'application/pdf')
+  @Header(
+    'Content-Disposition',
+    'attachment; filename="photography-report.pdf"',
+  )
+  async reportPdf(
+    @Request() req: AuthRequest,
+    @Query('period') period: string,
+    @Query('date') date: string,
+  ) {
+    return new StreamableFile(
+      await this.service.reportPdf(req.user, period, date),
+    );
   }
   @Get('calendar') calendar(
     @Request() req: AuthRequest,

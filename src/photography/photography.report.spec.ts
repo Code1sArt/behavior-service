@@ -6,6 +6,7 @@ describe('Photography reports', () => {
   const prisma = {
     user: { findUnique: jest.fn() },
     photographyBooking: { groupBy: jest.fn() },
+    photographyDepartment: { findMany: jest.fn() },
   };
   const service = new PhotographyService(prisma as never, {} as never);
   const actor = { userId: 'teacher', role: Role.TEACHER };
@@ -18,7 +19,28 @@ describe('Photography reports', () => {
       photographyManager: {},
     });
     prisma.photographyBooking.groupBy.mockResolvedValue([
-      { status: 'APPROVED', kind: 'PHOTOGRAPHERS', _count: { _all: 3 } },
+      {
+        departmentId: 'a',
+        status: 'APPROVED',
+        kind: 'PHOTOGRAPHERS',
+        _count: { _all: 3 },
+      },
+      {
+        departmentId: 'a',
+        status: 'CANCELLED',
+        kind: 'EQUIPMENT',
+        _count: { _all: 1 },
+      },
+      {
+        departmentId: 'b',
+        status: 'PENDING',
+        kind: 'PHOTOGRAPHERS',
+        _count: { _all: 2 },
+      },
+    ]);
+    prisma.photographyDepartment.findMany.mockResolvedValue([
+      { id: 'a', name: 'ภาษาไทย' },
+      { id: 'b', name: 'วิทยาศาสตร์' },
     ]);
   });
   afterAll(() => {
@@ -49,13 +71,25 @@ describe('Photography reports', () => {
     expect(result).toEqual({
       start,
       end,
-      groups: [{ status: 'APPROVED', kind: 'PHOTOGRAPHERS', count: 3 }],
+      departments: [
+        { id: 'a', name: 'ภาษาไทย', count: 4 },
+        { id: 'b', name: 'วิทยาศาสตร์', count: 2 },
+      ],
+      groups: [
+        { status: 'APPROVED', kind: 'PHOTOGRAPHERS', count: 3 },
+        { status: 'CANCELLED', kind: 'EQUIPMENT', count: 1 },
+        { status: 'PENDING', kind: 'PHOTOGRAPHERS', count: 2 },
+      ],
     });
     expect(prisma.photographyBooking.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { createdAt: { gte: new Date(start), lt: new Date(end) } },
       }),
     );
+  });
+  it('generates a PDF for an authorized manager', async () => {
+    const pdf = await service.reportPdf(actor, 'month', '2026-12-01');
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   });
   it('rejects users who are not managers', async () => {
     prisma.user.findUnique.mockResolvedValue({
