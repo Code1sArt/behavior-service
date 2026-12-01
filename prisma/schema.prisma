@@ -105,6 +105,7 @@ model User {
   photographyBookings       PhotographyBooking[]      @relation("PhotographyRequester")
   photographyReviews        PhotographyBooking[]      @relation("PhotographyReviewer")
   photographyAssignments    PhotographyAssignment[]
+  photographySupervisions   PhotographyBooking[]      @relation("PhotographySupervisor")
   photographyLineDeliveries PhotographyLineDelivery[]
 
   notificationDevices   NotificationDevice[]
@@ -202,6 +203,8 @@ model PhotographyBooking {
   department        PhotographyDepartment         @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   reviewerId        String?
   reviewer          User?                         @relation("PhotographyReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  supervisorId      String?
+  supervisor        User?                         @relation("PhotographySupervisor", fields: [supervisorId], references: [id], onDelete: Restrict)
   reviewNote        String?                       @db.VarChar(1000)
   reviewedAt        DateTime?
   createdAt         DateTime                      @default(now())
@@ -210,6 +213,7 @@ model PhotographyBooking {
   assignments       PhotographyAssignment[]
   equipment         PhotographyBookingEquipment[]
 
+  @@index([supervisorId])
   @@index([requesterId, createdAt])
   @@index([status, createdAt])
 }

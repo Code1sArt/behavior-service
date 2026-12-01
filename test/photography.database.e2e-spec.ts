@@ -274,13 +274,37 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
     await api('manager')
       .post(`bookings/${id}/approve`, { studentIds: [] })
       .expect(400);
-    await api('teacher')
-      .post(`bookings/${id}/approve`, { studentIds: ['student'] })
-      .expect(403);
     await api('manager')
       .post(`bookings/${id}/approve`, { studentIds: ['student'] })
+      .expect(400);
+    await api('manager')
+      .post(`bookings/${id}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'student',
+      })
+      .expect(400);
+    await api('teacher')
+      .post(`bookings/${id}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'other-teacher',
+      })
+      .expect(403);
+    await api('manager')
+      .post(`bookings/${id}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'other-teacher',
+      })
       .expect(201);
     await api('student').get(`bookings/${id}`).expect(200);
+    const supervised = await api('other-teacher')
+      .get(`bookings/${id}`)
+      .expect(200);
+    expect(
+      (supervised.body as { supervisor: { id: string } }).supervisor.id,
+    ).toBe('other-teacher');
+    expect(
+      await db.notificationInbox.count({ where: { userId: 'other-teacher' } }),
+    ).toBe(1);
     await api('other-student').get(`bookings/${id}`).expect(404);
     const events = await db.notificationInbox.findMany({
       where: { userId: 'student' },
@@ -297,7 +321,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       await db.photographyLineDelivery.count({ where: { userId: 'student' } }),
     ).toBe(1);
     await api('manager')
-      .post(`bookings/${id}/approve`, { studentIds: ['student'] })
+      .post(`bookings/${id}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'other-teacher',
+      })
       .expect(409);
     expect(
       await db.notificationInbox.count({ where: { userId: 'student' } }),
@@ -310,6 +337,7 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       [a, b].map((id) =>
         api('manager').post(`bookings/${id}/approve`, {
           studentIds: ['student'],
+          supervisorId: 'other-teacher',
         }),
       ),
     );
@@ -361,7 +389,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
   it('permits adjacent assignments and does not reserve gaps between requested days', async () => {
     const first = await create();
     await api('manager')
-      .post(`bookings/${first}/approve`, { studentIds: ['student'] })
+      .post(`bookings/${first}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'other-teacher',
+      })
       .expect(201);
     for (const startsAt of [
       '2099-01-02T12:00:00+07:00',
@@ -372,7 +403,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       ).toISOString();
       const id = await create({ slots: [{ startsAt, endsAt: end }] });
       await api('manager')
-        .post(`bookings/${id}/approve`, { studentIds: ['student'] })
+        .post(`bookings/${id}/approve`, {
+          studentIds: ['student'],
+          supervisorId: 'other-teacher',
+        })
         .expect(201);
     }
   });
@@ -380,7 +414,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
     const a = await create(),
       b = await create();
     await api('manager')
-      .post(`bookings/${a}/approve`, { studentIds: ['student'] })
+      .post(`bookings/${a}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'other-teacher',
+      })
       .expect(201);
     await api('other-teacher')
       .post(`bookings/${a}/cancel`, { note: 'unauthorized' })
@@ -397,7 +434,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       await db.notificationInbox.count({ where: { userId: 'student' } }),
     ).toBe(2);
     await api('manager')
-      .post(`bookings/${b}/approve`, { studentIds: ['student'] })
+      .post(`bookings/${b}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'other-teacher',
+      })
       .expect(201);
   });
   it('inactive roster and equipment are refused; rejection is final and notifies requester', async () => {
@@ -406,7 +446,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       .patch('photographers/student', { active: false })
       .expect(200);
     await api('manager')
-      .post(`bookings/${id}/approve`, { studentIds: ['student'] })
+      .post(`bookings/${id}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'other-teacher',
+      })
       .expect(400);
     await api('manager')
       .post(`bookings/${id}/reject`, { note: '   ' })
@@ -415,7 +458,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       .post(`bookings/${id}/reject`, { note: 'ทีมไม่พร้อม' })
       .expect(201);
     await api('manager')
-      .post(`bookings/${id}/approve`, { studentIds: ['other-student'] })
+      .post(`bookings/${id}/approve`, {
+        studentIds: ['other-student'],
+        supervisorId: 'other-teacher',
+      })
       .expect(409);
     const equipment = await create({
       kind: 'EQUIPMENT',
@@ -439,7 +485,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       const other = await create();
       if (status === 'APPROVED') {
         await api('manager')
-          .post(`bookings/${id}/approve`, { studentIds: ['student'] })
+          .post(`bookings/${id}/approve`, {
+            studentIds: ['student'],
+            supervisorId: 'other-teacher',
+          })
           .expect(201);
         // Deletion remains available after the job has begun.
         await db.photographyBookingSlot.updateMany({
@@ -490,7 +539,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       ).toBeGreaterThan(0);
       if (status === 'APPROVED') {
         await api('manager')
-          .post(`bookings/${other}/approve`, { studentIds: ['student'] })
+          .post(`bookings/${other}/approve`, {
+            studentIds: ['student'],
+            supervisorId: 'other-teacher',
+          })
           .expect(201);
       }
     },
@@ -570,7 +622,10 @@ describe('Photography HTTP workflow with real isolated MySQL transactions', () =
       .spyOn(service, 'enqueueUsers')
       .mockRejectedValueOnce(new Error('injected outbox failure'));
     await api('manager')
-      .post(`bookings/${id}/approve`, { studentIds: ['student'] })
+      .post(`bookings/${id}/approve`, {
+        studentIds: ['student'],
+        supervisorId: 'other-teacher',
+      })
       .expect(500);
     spy.mockRestore();
     expect(

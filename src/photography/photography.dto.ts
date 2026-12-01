@@ -56,6 +56,7 @@ export class ApprovePhotographyBookingDto {
   @ArrayUnique()
   @IsString({ each: true })
   studentIds!: string[];
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(191) supervisorId?: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
 }
 export class PhotographyNoteDto {

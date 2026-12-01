@@ -91,6 +91,13 @@ export class PhotographyController {
   ) {
     return this.service.list(req.user, query);
   }
+  @Get('report') report(
+    @Request() req: AuthRequest,
+    @Query('period') period: string,
+    @Query('date') date: string,
+  ) {
+    return this.service.report(req.user, period, date);
+  }
   @Get('calendar') calendar(
     @Request() req: AuthRequest,
     @Query() query: PhotographyCalendarQuery,
