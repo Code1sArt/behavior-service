@@ -15,6 +15,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import PDFDocument from 'pdfkit';
+import * as XLSX from 'xlsx';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -78,7 +79,7 @@ export class PhotographyService {
     return {
       role: user.role,
       canManage,
-      canBook: [Role.ADMIN, Role.TEACHER, Role.AFFAIRS].some(
+      canBook: [Role.ADMIN, Role.TEACHER, Role.AFFAIRS, Role.EXECUTIVE].some(
         (role) => role === user.role,
       ),
     };
@@ -431,6 +432,66 @@ export class PhotographyService {
     }
     doc.end();
     return result;
+  }
+  async reportExcel(
+    actor: Actor,
+    period: string,
+    date: string,
+  ): Promise<Buffer> {
+    const report = await this.report(actor, period, date);
+    const safe = (value: string) =>
+      /^[\s]*[=+@\-\t\r]/.test(value) ? "'" + value : value;
+    const rows = [
+      ['สถิติการขอใช้บริการช่างภาพ'],
+      [
+        `ช่วง ${this.time(new Date(report.start))} ถึงก่อน ${this.time(new Date(report.end))}`,
+      ],
+      ['นับตามวันที่ส่งคำขอ เวลาไทย รวมทุกสถานะ · สัปดาห์เริ่มวันจันทร์'],
+      ['กลุ่มงาน / กลุ่มสาระ', 'จำนวนครั้ง'],
+      ...report.departments.map((d) => [safe(d.name), d.count]),
+      ['รวมทั้งหมด', report.departments.reduce((sum, d) => sum + d.count, 0)],
+    ];
+    const sheet = XLSX.utils.aoa_to_sheet(rows);
+    sheet['!cols'] = [{ wch: 48 }, { wch: 16 }];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'สถิติการใช้บริการ');
+    return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+  }
+  async schedule(actor: Actor, month: string) {
+    const permissions = await this.access(this.prisma, actor);
+    if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month))
+      throw new BadRequestException('เดือนไม่ถูกต้อง');
+    const start = new Date(`${month}-01T00:00:00+07:00`);
+    const [year, m] = month.split('-').map(Number);
+    const end = new Date(Date.UTC(year, m, 1) - 7 * 3600000);
+    const participation: Prisma.PhotographyBookingWhereInput =
+      permissions.canManage
+        ? {}
+        : {
+            OR: [
+              { supervisorId: actor.userId },
+              { assignments: { some: { studentId: actor.userId } } },
+            ],
+          };
+    const slots = await this.prisma.photographyBookingSlot.findMany({
+      where: {
+        startsAt: { lt: end },
+        endsAt: { gt: start },
+        booking: {
+          ...participation,
+          status: 'APPROVED',
+          kind: 'PHOTOGRAPHERS',
+        },
+      },
+      select: {
+        id: true,
+        startsAt: true,
+        endsAt: true,
+        booking: { select: { id: true, activityName: true, location: true } },
+      },
+      orderBy: { startsAt: 'asc' },
+    });
+    return slots;
   }
   async calendar(actor: Actor, query: PhotographyCalendarQuery) {
     const permissions = await this.access(this.prisma, actor);

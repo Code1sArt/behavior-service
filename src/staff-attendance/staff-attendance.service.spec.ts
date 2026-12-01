@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import {
   Role,
   StaffAttendanceStatus,
@@ -110,6 +114,9 @@ describe('StaffAttendanceService', () => {
       personalLeave: 1,
       sickLeave: 0,
       lateArrival: 1,
+      officialDuty: 0,
+      maternityLeave: 0,
+      studyLeave: 0,
     });
     expect(result.records[0].startDate).toBe('2026-11-13');
     expect(result.records[0].endDate).toBe('2026-11-15');
@@ -203,6 +210,48 @@ describe('StaffAttendanceService', () => {
     });
   });
 
+  it('allows an executive to submit and read personal notices', () => {
+    for (const method of ['create', 'findMine', 'getMyStatistics']) {
+      const handler = Object.getOwnPropertyDescriptor(
+        StaffAttendanceController.prototype,
+        method,
+      )!.value as object;
+      expect(Reflect.getMetadata(ROLES_KEY, handler)).toContain(Role.EXECUTIVE);
+    }
+  });
+  it('prevents executives from reviewing their own notice', async () => {
+    const { service, staffAttendanceNotice } = createService({
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({
+          status: StaffAttendanceStatus.PENDING,
+          teacherId: 'executive-1',
+        }),
+    });
+    await expect(
+      service.review('notice', 'executive-1', {
+        status: StaffAttendanceStatus.APPROVED,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(staffAttendanceNotice.updateMany).not.toHaveBeenCalled();
+  });
+  it('counts maternity and study leave but excludes official duty from leave days', async () => {
+    const dates = {
+      status: StaffAttendanceStatus.APPROVED,
+      startDate: new Date('2026-12-01T00:00:00Z'),
+      endDate: new Date('2026-12-02T00:00:00Z'),
+    };
+    const { service } = createService({
+      findMany: jest.fn().mockResolvedValue([
+        { ...dates, type: StaffAttendanceType.MATERNITY_LEAVE },
+        { ...dates, type: StaffAttendanceType.STUDY_LEAVE },
+        { ...dates, type: StaffAttendanceType.OFFICIAL_DUTY },
+      ]),
+    });
+    const result = await service.getMyStatistics('executive', { scope: 'ALL' });
+    expect(result.totals.leaveDays).toBe(4);
+    expect(result.officialDuty).toEqual({ requests: 1, days: 2 });
+  });
   it('allows only administrators and executives to read the daily summary', () => {
     const descriptor = Object.getOwnPropertyDescriptor(
       StaffAttendanceController.prototype,

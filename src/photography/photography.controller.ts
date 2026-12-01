@@ -115,6 +115,30 @@ export class PhotographyController {
       await this.service.reportPdf(req.user, period, date),
     );
   }
+  @Get('report/excel')
+  @Header(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
+  @Header(
+    'Content-Disposition',
+    'attachment; filename="photography-report.xlsx"',
+  )
+  async reportExcel(
+    @Request() req: AuthRequest,
+    @Query('period') period: string,
+    @Query('date') date: string,
+  ) {
+    return new StreamableFile(
+      await this.service.reportExcel(req.user, period, date),
+    );
+  }
+  @Get('schedule') schedule(
+    @Request() req: AuthRequest,
+    @Query('month') month: string,
+  ) {
+    return this.service.schedule(req.user, month);
+  }
   @Get('calendar') calendar(
     @Request() req: AuthRequest,
     @Query() query: PhotographyCalendarQuery,

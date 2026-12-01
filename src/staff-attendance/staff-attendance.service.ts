@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -220,6 +221,9 @@ export class StaffAttendanceService {
         personalLeave: count(StaffAttendanceType.PERSONAL_LEAVE),
         sickLeave: count(StaffAttendanceType.SICK_LEAVE),
         lateArrival: count(StaffAttendanceType.LATE_ARRIVAL),
+        officialDuty: count(StaffAttendanceType.OFFICIAL_DUTY),
+        maternityLeave: count(StaffAttendanceType.MATERNITY_LEAVE),
+        studyLeave: count(StaffAttendanceType.STUDY_LEAVE),
       },
       records: notices.map((notice) => this.serialize(notice)),
     };
@@ -264,6 +268,9 @@ export class StaffAttendanceService {
     const personalLeave = typeStats(StaffAttendanceType.PERSONAL_LEAVE);
     const sickLeave = typeStats(StaffAttendanceType.SICK_LEAVE);
     const lateArrival = typeStats(StaffAttendanceType.LATE_ARRIVAL);
+    const officialDuty = typeStats(StaffAttendanceType.OFFICIAL_DUTY);
+    const maternityLeave = typeStats(StaffAttendanceType.MATERNITY_LEAVE);
+    const studyLeave = typeStats(StaffAttendanceType.STUDY_LEAVE);
 
     return {
       scope,
@@ -284,10 +291,17 @@ export class StaffAttendanceService {
         rejectedRequests: notices.filter(
           (notice) => notice.status === StaffAttendanceStatus.REJECTED,
         ).length,
-        leaveDays: personalLeave.days + sickLeave.days,
+        leaveDays:
+          personalLeave.days +
+          sickLeave.days +
+          maternityLeave.days +
+          studyLeave.days,
       },
       personalLeave,
       sickLeave,
+      officialDuty,
+      maternityLeave,
+      studyLeave,
       lateArrival: { requests: lateArrival.requests },
     };
   }
@@ -331,9 +345,11 @@ export class StaffAttendanceService {
   async review(id: string, reviewerId: string, dto: ReviewStaffAttendanceDto) {
     const existing = await this.prisma.staffAttendanceNotice.findUnique({
       where: { id },
-      select: { status: true },
+      select: { status: true, teacherId: true },
     });
     if (!existing) throw new NotFoundException('ไม่พบรายการลา');
+    if (existing.teacherId === reviewerId)
+      throw new ForbiddenException('ไม่สามารถพิจารณารายการของตนเองได้');
     if (existing.status !== StaffAttendanceStatus.PENDING) {
       throw new ConflictException('รายการนี้ได้รับการพิจารณาแล้ว');
     }

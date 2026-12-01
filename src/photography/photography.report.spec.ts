@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import * as XLSX from 'xlsx';
 import { PhotographyService } from './photography.service';
 
 describe('Photography reports', () => {
@@ -90,6 +91,19 @@ describe('Photography reports', () => {
   it('generates a PDF for an authorized manager', async () => {
     const pdf = await service.reportPdf(actor, 'month', '2026-12-01');
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+  it('exports grouped counts and protects spreadsheet cells', async () => {
+    prisma.photographyDepartment.findMany.mockResolvedValue([
+      { id: 'a', name: '=HYPERLINK("x")' },
+      { id: 'b', name: 'วิทยาศาสตร์' },
+    ]);
+    const file = await service.reportExcel(actor, 'month', '2026-12-01');
+    const sheet = XLSX.read(file, { type: 'buffer' }).Sheets[
+      'สถิติการใช้บริการ'
+    ];
+    expect(sheet.A5.v).toBe('\'=HYPERLINK("x")');
+    expect(sheet.B5.v).toBe(4);
+    expect(sheet.B7.v).toBe(6);
   });
   it('rejects users who are not managers', async () => {
     prisma.user.findUnique.mockResolvedValue({
