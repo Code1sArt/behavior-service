@@ -36,7 +36,7 @@ export class StaffAttendanceController {
   constructor(private readonly service: StaffAttendanceService) {}
 
   @Post()
-  @Roles(Role.TEACHER)
+  @Roles(Role.TEACHER, Role.EXECUTIVE)
   @ApiOperation({ summary: 'ครูแจ้งลากิจ ลาป่วย หรือขออนุญาตเข้าสาย' })
   create(@Request() req: AuthRequest, @Body() dto: CreateStaffAttendanceDto) {
     return this.service.create(req.user.userId, dto);
@@ -50,7 +50,7 @@ export class StaffAttendanceController {
   }
 
   @Get('mine')
-  @Roles(Role.TEACHER)
+  @Roles(Role.TEACHER, Role.EXECUTIVE)
   @ApiOperation({ summary: 'ดูประวัติการแจ้งของครูที่เข้าสู่ระบบ' })
   findMine(
     @Request() req: AuthRequest,
@@ -60,7 +60,7 @@ export class StaffAttendanceController {
   }
 
   @Get('mine/statistics')
-  @Roles(Role.TEACHER)
+  @Roles(Role.TEACHER, Role.EXECUTIVE)
   @ApiOperation({
     summary: 'ดูสถิติการลาและเข้าสายของตนเองตามปีงบประมาณหรือทั้งหมด',
   })

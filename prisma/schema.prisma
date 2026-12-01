@@ -19,6 +19,9 @@ enum StaffAttendanceType {
   PERSONAL_LEAVE
   SICK_LEAVE
   LATE_ARRIVAL
+  OFFICIAL_DUTY
+  MATERNITY_LEAVE
+  STUDY_LEAVE
 }
 
 enum StaffAttendanceStatus {

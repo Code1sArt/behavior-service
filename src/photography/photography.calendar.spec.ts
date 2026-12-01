@@ -74,6 +74,32 @@ describe('Shared photography calendar', () => {
     },
   );
 
+  it('limits the operational schedule to assigned or supervising users', async () => {
+    await service.schedule(actor, '2030-02');
+    expect(prisma.photographyBookingSlot.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          booking: {
+            status: 'APPROVED',
+            kind: 'PHOTOGRAPHERS',
+            OR: [
+              { supervisorId: 'teacher' },
+              { assignments: { some: { studentId: 'teacher' } } },
+            ],
+          },
+        }),
+      }),
+    );
+  });
+  it('allows executives to book photography', async () => {
+    prisma.user.findUnique.mockResolvedValue({ role: Role.EXECUTIVE });
+    await expect(
+      service.calendar(
+        { userId: 'executive', role: Role.EXECUTIVE },
+        { month: '2030-02' },
+      ),
+    ).resolves.toBeDefined();
+  });
   it('honors the photography feature flag', async () => {
     process.env.PHOTOGRAPHY_ENABLED = 'false';
     await expect(
