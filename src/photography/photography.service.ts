@@ -29,6 +29,7 @@ const person = { id: true, firstName: true, lastName: true } as const;
 const details = {
   requester: { select: person },
   reviewer: { select: person },
+  supervisor: { select: person },
   department: true,
   slots: { orderBy: { startsAt: 'asc' as const } },
   assignments: {
@@ -155,7 +156,7 @@ export class PhotographyService {
     });
   }
   async directory(actor: Actor, role: 'TEACHER' | 'STUDENT', q = '') {
-    await this.access(this.prisma, actor, true, role === 'TEACHER');
+    await this.access(this.prisma, actor, true);
     const parts = q.trim().split(/\s+/).filter(Boolean);
     if (parts.join('').length < 2) return [];
     return this.prisma.user.findMany({
@@ -197,8 +198,8 @@ export class PhotographyService {
         where: { id: userId },
         select: { role: true },
       });
-      if (user?.role !== Role.STUDENT)
-        throw new BadRequestException('เลือกได้เฉพาะบัญชีนักเรียน');
+      if (!user || (user.role !== Role.STUDENT && user.role !== Role.TEACHER))
+        throw new BadRequestException('เลือกได้เฉพาะบัญชีนักเรียนหรือครู');
       return tx.photographer.upsert({
         where: { userId },
         create: { userId, active },
@@ -280,7 +281,13 @@ export class PhotographyService {
     if (manage) return {};
     return actor.role === Role.STUDENT
       ? { assignments: { some: { studentId: actor.userId } } }
-      : { requesterId: actor.userId };
+      : {
+          OR: [
+            { requesterId: actor.userId },
+            { supervisorId: actor.userId },
+            { assignments: { some: { studentId: actor.userId } } },
+          ],
+        };
   }
   async list(actor: Actor, query: PhotographyListQuery) {
     const permissions = await this.access(this.prisma, actor);
@@ -303,6 +310,45 @@ export class PhotographyService {
       this.prisma.photographyBooking.count({ where }),
     ]);
     return { items, total, page, pageSize: 30 };
+  }
+  async report(actor: Actor, period: string, date: string) {
+    await this.access(this.prisma, actor, true);
+    if (
+      !['week', 'month', 'year'].includes(period) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    )
+      throw new BadRequestException('ช่วงเวลารายงานไม่ถูกต้อง');
+    const anchor = new Date(`${date}T00:00:00+07:00`);
+    if (
+      Number.isNaN(anchor.getTime()) ||
+      new Date(anchor.getTime() + 7 * 3600000).toISOString().slice(0, 10) !==
+        date
+    )
+      throw new BadRequestException('วันที่ไม่ถูกต้อง');
+    const local = new Date(anchor.getTime() + 7 * 3600000);
+    if (period === 'week')
+      local.setUTCDate(local.getUTCDate() - ((local.getUTCDay() + 6) % 7));
+    if (period === 'month' || period === 'year') local.setUTCDate(1);
+    if (period === 'year') local.setUTCMonth(0);
+    const start = new Date(local.getTime() - 7 * 3600000);
+    if (period === 'week') local.setUTCDate(local.getUTCDate() + 7);
+    else if (period === 'month') local.setUTCMonth(local.getUTCMonth() + 1);
+    else local.setUTCFullYear(local.getUTCFullYear() + 1);
+    const end = new Date(local.getTime() - 7 * 3600000);
+    const groups = await this.prisma.photographyBooking.groupBy({
+      by: ['status', 'kind'],
+      where: { createdAt: { gte: start, lt: end } },
+      _count: { _all: true },
+    });
+    return {
+      start: start.toISOString(),
+      end: end.toISOString(),
+      groups: groups.map((g) => ({
+        status: g.status,
+        kind: g.kind,
+        count: g._count._all,
+      })),
+    };
   }
   async calendar(actor: Actor, query: PhotographyCalendarQuery) {
     const permissions = await this.access(this.prisma, actor);
@@ -437,10 +483,17 @@ export class PhotographyService {
     if (!booking) throw new NotFoundException();
     const [roster, busy] = await Promise.all([
       this.prisma.photographer.findMany({
-        where: { active: true, user: { role: Role.STUDENT } },
+        where: {
+          active: true,
+          user: { role: { in: [Role.STUDENT, Role.TEACHER] } },
+        },
         include: {
           user: {
-            select: { ...person, classroom: { select: { name: true } } },
+            select: {
+              ...person,
+              role: true,
+              classroom: { select: { name: true } },
+            },
           },
         },
         orderBy: { createdAt: 'asc' },
@@ -476,13 +529,26 @@ export class PhotographyService {
           where: {
             userId: { in: dto.studentIds },
             active: true,
-            user: { role: Role.STUDENT },
+            user: { role: { in: [Role.STUDENT, Role.TEACHER] } },
           },
         });
         if (roster !== dto.studentIds.length)
           throw new BadRequestException(
             'ช่างภาพบางคนไม่ได้อยู่ในทีมที่เปิดใช้งาน',
           );
+        const studentCount = await tx.user.count({
+          where: { id: { in: dto.studentIds }, role: Role.STUDENT },
+        });
+        if (studentCount && !dto.supervisorId)
+          throw new BadRequestException('กรุณาเลือกครูผู้ควบคุมนักเรียน');
+        if (dto.supervisorId) {
+          const supervisor = await tx.user.findUnique({
+            where: { id: dto.supervisorId },
+            select: { role: true },
+          });
+          if (supervisor?.role !== Role.TEACHER)
+            throw new BadRequestException('ครูผู้ควบคุมต้องเป็นบัญชีครู');
+        }
         const conflict = await tx.photographyAssignment.findFirst({
           where: {
             studentId: { in: dto.studentIds },
@@ -497,6 +563,10 @@ export class PhotographyService {
             'ช่างภาพบางคนมีงานในช่วงเวลานี้แล้ว กรุณาเลือกใหม่',
           );
       } else {
+        if (dto.supervisorId)
+          throw new BadRequestException(
+            'คำขอยืมอุปกรณ์ไม่ต้องระบุครูผู้ควบคุม',
+          );
         if (dto.studentIds.length)
           throw new BadRequestException('คำขอยืมอุปกรณ์ไม่ต้องมอบหมายช่างภาพ');
         for (const item of booking.equipment) {
@@ -529,6 +599,7 @@ export class PhotographyService {
         data: {
           status: 'APPROVED',
           reviewerId: actor.userId,
+          supervisorId: dto.supervisorId || null,
           reviewedAt: new Date(),
           reviewNote: dto.note?.trim() || null,
           assignments: {
@@ -554,6 +625,14 @@ export class PhotographyService {
         'คุณได้รับมอบหมายงานถ่ายภาพ',
         `${booking.activityName}\nสถานที่: ${booking.location}\n${times}\nอาหารกลางวัน: ${booking.hasLunch ? 'มี' : 'ไม่มี'}`,
       );
+      if (dto.supervisorId && !dto.studentIds.includes(dto.supervisorId))
+        await this.notify(
+          tx,
+          [dto.supervisorId],
+          id,
+          'คุณได้รับมอบหมายเป็นครูผู้ควบคุม',
+          `${booking.activityName}\nสถานที่: ${booking.location}\n${times}`,
+        );
       return result;
     });
   }
@@ -615,6 +694,7 @@ export class PhotographyService {
         tx,
         [
           booking.requesterId,
+          ...(booking.supervisorId ? [booking.supervisorId] : []),
           ...booking.assignments.map((s) => s.studentId),
           ...managers.map((m) => m.userId),
         ],
