@@ -13,6 +13,8 @@ import {
   Role,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import PDFDocument from 'pdfkit';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -336,19 +338,99 @@ export class PhotographyService {
     else local.setUTCFullYear(local.getUTCFullYear() + 1);
     const end = new Date(local.getTime() - 7 * 3600000);
     const groups = await this.prisma.photographyBooking.groupBy({
-      by: ['status', 'kind'],
+      by: ['departmentId', 'status', 'kind'],
       where: { createdAt: { gte: start, lt: end } },
       _count: { _all: true },
     });
+    const ids = [...new Set(groups.map((g) => g.departmentId))];
+    const departments = ids.length
+      ? await this.prisma.photographyDepartment.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const byDepartment = departments
+      .map((department) => ({
+        id: department.id,
+        name: department.name,
+        count: groups
+          .filter((g) => g.departmentId === department.id)
+          .reduce((sum, g) => sum + g._count._all, 0),
+      }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'th'));
     return {
       start: start.toISOString(),
       end: end.toISOString(),
+      departments: byDepartment,
       groups: groups.map((g) => ({
         status: g.status,
         kind: g.kind,
         count: g._count._all,
       })),
     };
+  }
+  async reportPdf(actor: Actor, period: string, date: string): Promise<Buffer> {
+    const report = await this.report(actor, period, date);
+    const doc = new PDFDocument({
+      size: 'A4',
+      margin: 48,
+      info: { Title: 'สถิติการขอใช้บริการช่างภาพ' },
+    });
+    const chunks: Buffer[] = [];
+    const result = new Promise<Buffer>((resolve, reject) => {
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+    });
+    doc.font(join(process.cwd(), 'assets/fonts/NotoSansThai.ttf'));
+    doc.fontSize(18).text('สถิติการขอใช้บริการช่างภาพ');
+    doc
+      .moveDown(0.5)
+      .fontSize(11)
+      .text(
+        `ช่วง ${this.time(new Date(report.start))} ถึงก่อน ${this.time(new Date(report.end))}`,
+      );
+    doc.text('นับตามวันที่ส่งคำขอ เวลาไทย รวมทุกสถานะ · สัปดาห์เริ่มวันจันทร์');
+    doc
+      .moveDown()
+      .fontSize(13)
+      .text(
+        `รวมทั้งหมด ${report.departments.reduce((sum, d) => sum + d.count, 0)} ครั้ง`,
+      );
+    doc.moveDown(0.5).fontSize(12);
+    const left = doc.page.margins.left;
+    const width = doc.page.width - left - doc.page.margins.right;
+    const nameWidth = width - 90;
+    const heading = () => {
+      const y = doc.y;
+      doc.text('กลุ่มงาน / กลุ่มสาระ', left, y, { width: nameWidth });
+      doc.text('จำนวนครั้ง', left + nameWidth, y, {
+        width: 90,
+        align: 'right',
+      });
+      doc.moveDown(0.5);
+    };
+    heading();
+    if (!report.departments.length) doc.text('ไม่มีคำขอในช่วงเวลานี้', left);
+    for (const department of report.departments) {
+      const height = Math.max(
+        doc.heightOfString(department.name, { width: nameWidth }),
+        doc.currentLineHeight(),
+      );
+      if (doc.y + height + 10 > doc.page.height - doc.page.margins.bottom) {
+        doc.addPage();
+        heading();
+      }
+      const y = doc.y;
+      doc.text(department.name, left, y, { width: nameWidth });
+      doc.text(String(department.count), left + nameWidth, y, {
+        width: 90,
+        align: 'right',
+      });
+      doc.y = y + height + 8;
+    }
+    doc.end();
+    return result;
   }
   async calendar(actor: Actor, query: PhotographyCalendarQuery) {
     const permissions = await this.access(this.prisma, actor);
