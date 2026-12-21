@@ -11,6 +11,7 @@ import request from 'supertest';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { JwtStrategy } from './auth/strategies/jwt.strategy';
+import { MobileSessionService } from './auth/mobile-session.service';
 import { ParentsController } from './parents/parents.controller';
 import { ParentsService } from './parents/parents.service';
 import { StudentsController } from './students/students.controller';
@@ -129,6 +130,7 @@ describe('API permissions through real HTTP + Passport JWT guards', () => {
       ],
       providers: [
         JwtStrategy,
+        { provide: MobileSessionService, useValue: {} },
         StudentAccessService,
         { provide: PrismaService, useValue: prisma },
         { provide: ParentsService, useValue: parents },

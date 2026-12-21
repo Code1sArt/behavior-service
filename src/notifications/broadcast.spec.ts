@@ -7,6 +7,7 @@ import request from 'supertest';
 import type { Server } from 'node:http';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
+import { MobileSessionService } from '../auth/mobile-session.service';
 import { BroadcastController } from './broadcast.controller';
 import { BroadcastService } from './broadcast.service';
 import { SendBroadcastDto } from './broadcast.dto';
@@ -54,6 +55,7 @@ describe('admin broadcast HTTP targeting and delivery', () => {
       providers: [
         BroadcastService,
         JwtStrategy,
+        { provide: MobileSessionService, useValue: {} },
         { provide: PrismaService, useValue: prisma },
       ],
     }).compile();

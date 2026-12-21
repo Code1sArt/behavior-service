@@ -59,7 +59,7 @@ export class AuthService {
   // ==========================================
   // API สำหรับเข้าสู่ระบบ (Login)
   // ==========================================
-  async login(dto: LoginDto) {
+  async validatePassword(dto: LoginDto) {
     const user = await this.prisma.user.findUnique({
       where: { citizenId: dto.citizenId },
     });
@@ -71,7 +71,11 @@ export class AuthService {
 
     if (dto.role && dto.role !== user.role)
       throw new UnauthorizedException('บทบาทไม่ตรงกับบัญชี');
+    return user;
+  }
 
+  async login(dto: LoginDto) {
+    const user = await this.validatePassword(dto);
     const payload = {
       sub: user.id,
       citizenId: user.citizenId,
