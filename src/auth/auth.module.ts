@@ -12,6 +12,9 @@ import { StaffEmailOtpController } from './staff-email-otp.controller';
 import { StaffEmailOtpService } from './staff-email-otp.service';
 import { BrevoEmailService } from './brevo-email.service';
 
+import { MobileSessionController } from './mobile-session.controller';
+import { MobileSessionService } from './mobile-session.service';
+
 @Module({
   imports: [
     PrismaModule,
@@ -21,9 +24,14 @@ import { BrevoEmailService } from './brevo-email.service';
       signOptions: { expiresIn: '1d' }, // Token หมดอายุใน 1 วัน
     }),
   ],
-  controllers: [AuthController, StaffEmailOtpController],
+  controllers: [
+    AuthController,
+    StaffEmailOtpController,
+    MobileSessionController,
+  ],
   providers: [
     AuthService,
+    MobileSessionService,
     JwtStrategy,
     LineIdentityService,
     OptionalJwtGuard,

@@ -225,7 +225,7 @@ export class StaffEmailOtpService {
     };
   }
 
-  async verify(dto: StaffOtpVerifyDto, ip: string) {
+  async verifyAccount(dto: StaffOtpVerifyDto, ip: string) {
     await this.throttle(ip, dto.challengeId, true);
     const now = new Date();
     let user: User | null;
@@ -306,6 +306,11 @@ export class StaffEmailOtpService {
       throw error;
     }
     if (!user) throw invalid();
+    return user;
+  }
+
+  async verify(dto: StaffOtpVerifyDto, ip: string) {
+    const user = await this.verifyAccount(dto, ip);
     return {
       message: 'ยืนยันอีเมลและเข้าสู่ระบบสำเร็จ',
       access_token: this.jwt.sign({

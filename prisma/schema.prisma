@@ -103,6 +103,7 @@ model User {
   email                     String?                   @unique @db.VarChar(254)
   emailVerifiedAt           DateTime?
   staffEmailOtps            StaffEmailOtp[]
+  mobileSessions            MobileSession[]
   photographyManager        PhotographyManager?
   photographer              Photographer?
   photographyBookings       PhotographyBooking[]      @relation("PhotographyRequester")
@@ -144,6 +145,29 @@ model User {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model MobileSession {
+  id                String               @id
+  userId            String
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  otp               Boolean
+  credentialVersion String               @db.Char(64)
+  currentHash       String               @db.Char(64)
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  tokens            MobileRefreshToken[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model MobileRefreshToken {
+  hash      String        @id @db.Char(64)
+  sessionId String
+  session   MobileSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
 }
 
 enum PhotographyBookingKind {

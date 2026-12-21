@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtStrategy } from '../auth/strategies/jwt.strategy';
+import { MobileSessionService } from '../auth/mobile-session.service';
 import { NotificationInboxService } from './notification-inbox.service';
 import { NotificationInboxController } from './notification-inbox.controller';
 
@@ -50,6 +51,7 @@ describe('notification inbox HTTP ownership and unread state', () => {
       providers: [
         NotificationInboxService,
         JwtStrategy,
+        { provide: MobileSessionService, useValue: {} },
         { provide: PrismaService, useValue: prisma },
       ],
     }).compile();
